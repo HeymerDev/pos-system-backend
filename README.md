@@ -290,8 +290,8 @@ Los productos se ordenan por `id` descendente.
 | Método   | Ruta                | Estado            |
 | -------- | ------------------- | ----------------- |
 | `POST`   | `/transactions`     | Implementado      |
-| `GET`    | `/transactions`     | Pendiente (stub)  |
-| `GET`    | `/transactions/:id` | Pendiente (stub)  |
+| `GET`    | `/transactions`     | Implementado      |
+| `GET`    | `/transactions/:id` | Implementado      |
 | `PATCH`  | `/transactions/:id` | Pendiente (stub)  |
 | `DELETE` | `/transactions/:id` | Pendiente (stub)  |
 
@@ -321,6 +321,33 @@ La venta se ejecuta dentro de una **transacción de base de datos**: por cada í
 {
   "status": "success",
   "message": "Transaction created successfully"
+}
+```
+
+**Listar ventas** — `GET /transactions?transactionDate=2026-10-14`
+
+`transactionDate` es opcional (formato `YYYY-MM-DD`) y filtra las ventas de ese día. Sin él, devuelve todas.
+
+**Consultar una venta** — `GET /transactions/:id`
+
+Devuelve la venta con sus productos. Los productos que se eliminaron después de la venta también aparecen, para conservar el historial. Si la venta no existe responde `404`.
+
+```json
+{
+  "status": "success",
+  "data": {
+    "id": 12,
+    "total": "27.50",
+    "transactionDate": "2026-10-14T08:07:53.296Z",
+    "contents": [
+      {
+        "id": 15,
+        "quantity": 2,
+        "price": "10.00",
+        "product": { "id": 10, "name": "Coca-Cola 600ml", "image_url": "default.svg", "price": "10.00", "stock": 3 }
+      }
+    ]
+  }
 }
 ```
 
@@ -362,7 +389,7 @@ pnpm run test:cov
 
 ## Roadmap
 
-- [ ] Listar y consultar transacciones (`GET /transactions`, `GET /transactions/:id`)
+- [x] Listar y consultar transacciones (`GET /transactions`, `GET /transactions/:id`)
 - [ ] Anular una venta y devolver el stock
 - [ ] Calcular precio y total de la venta en el servidor
 - [ ] Mocks de repositorios en los tests unitarios
