@@ -44,6 +44,7 @@ export class TransactionsController {
   }
 
   @Delete(':id')
+  @ResponseMessage('Transaction deleted successfully')
   remove(@Param('id', IdValidationPipe) id: number) {
     return this.transactionsService.remove(id);
   }
