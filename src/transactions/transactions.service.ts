@@ -109,8 +109,101 @@ export class TransactionsService {
     return transaction;
   }
 
-  update(id: number, updateTransactionDto: UpdateTransactionDto) {
-    return `This action updates a #${id} transaction`;
+  async update(id: number, updateTransactionDto: UpdateTransactionDto) {
+    const { contents } = updateTransactionDto;
+    if (!contents) {
+      return this.findOne(id);
+    }
+
+    await this.transactionRepository.manager.transaction(
+      async (entityManager) => {
+        // Lock the sale so two edits of the same sale can't overlap
+        const transaction = await entityManager.findOne(Transaction, {
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!transaction) {
+          throw new NotFoundException([`Transaction with ID ${id} not found`]);
+        }
+
+        const oldContents = await entityManager.find(TransactionContent, {
+          where: { transaction: { id } },
+          withDeleted: true,
+        });
+
+        // Net stock change per product: new quantity minus the quantity already sold
+        const changes = new Map<number, number>();
+        for (const content of oldContents) {
+          const productId = content.product.id;
+          changes.set(
+            productId,
+            (changes.get(productId) ?? 0) - content.quantity,
+          );
+        }
+        for (const item of contents) {
+          changes.set(
+            item.productId,
+            (changes.get(item.productId) ?? 0) + item.quantity,
+          );
+        }
+
+        // Same lock order as create, so edits and new sales can't deadlock
+        const products = new Map<number, Product>();
+        const sortedChanges = [...changes].sort(([a], [b]) => a - b);
+        for (const [productId, change] of sortedChanges) {
+          const product = await entityManager.findOne(Product, {
+            where: { id: productId },
+            lock: { mode: 'pessimistic_write' },
+            // Giving stock back is allowed even if the product was deleted after the sale
+            withDeleted: change <= 0,
+          });
+
+          if (!product) {
+            throw new NotFoundException([
+              `Product with ID ${productId} not found`,
+            ]);
+          }
+
+          if (product.stock < change) {
+            throw new BadRequestException([
+              `Insufficient stock for product with ID ${productId}`,
+            ]);
+          }
+
+          if (change !== 0) {
+            product.stock -= change;
+            await entityManager.save(Product, product);
+          }
+          products.set(productId, product);
+        }
+
+        // delete() instead of remove(): TransactionContent.product has cascade: true,
+        // and remove() would cascade to the products themselves
+        await entityManager.delete(
+          TransactionContent,
+          oldContents.map((content) => content.id),
+        );
+
+        const newContents = contents.map((item) => {
+          const transactionContent = new TransactionContent();
+          transactionContent.quantity = item.quantity;
+          transactionContent.price = item.price;
+          transactionContent.product = products.get(item.productId)!;
+          transactionContent.transaction = transaction;
+          return transactionContent;
+        });
+        await entityManager.save(newContents);
+
+        transaction.total = contents.reduce(
+          (sum, item) => sum + item.price * item.quantity,
+          0,
+        );
+        await entityManager.save(transaction);
+      },
+    );
+
+    return this.findOne(id);
   }
 
   remove(id: number) {
