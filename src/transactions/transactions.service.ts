@@ -7,7 +7,7 @@ import { CreateTransactionDto } from './dto/create-transaction.dto.js';
 import { UpdateTransactionDto } from './dto/update-transaction.dto.js';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Transaction } from './entities/transaction.entity.js';
-import { Between, FindManyOptions, Repository } from 'typeorm';
+import { Between, FindManyOptions, IsNull, Repository } from 'typeorm';
 import { TransactionContent } from './entities/transaction-content.entity.js';
 import { Product } from '../products/entities/product.entity.js';
 import { endOfDay, isValid, parseISO, startOfDay } from 'date-fns';
@@ -94,7 +94,8 @@ export class TransactionsService {
 
   async findOne(id: number) {
     const transaction = await this.transactionRepository.findOne({
-      where: { id },
+      // withDeleted also brings cancelled sales, so they are excluded here
+      where: { id, deletedAt: IsNull() },
       relations: {
         contents: true,
       },
@@ -206,7 +207,48 @@ export class TransactionsService {
     return this.findOne(id);
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} transaction`;
+  async remove(id: number) {
+    await this.transactionRepository.manager.transaction(
+      async (entityManager) => {
+        // Lock the sale so it can't be edited or cancelled twice at the same time
+        const transaction = await entityManager.findOne(Transaction, {
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!transaction) {
+          throw new NotFoundException([`Transaction with ID ${id} not found`]);
+        }
+
+        const contents = await entityManager.find(TransactionContent, {
+          where: { transaction: { id } },
+          withDeleted: true,
+        });
+
+        const quantities = new Map<number, number>();
+        for (const content of contents) {
+          const productId = content.product.id;
+          quantities.set(
+            productId,
+            (quantities.get(productId) ?? 0) + content.quantity,
+          );
+        }
+
+        // Give the stock back in the same product order as create and update,
+        // even for products that were deleted after the sale
+        const sortedQuantities = [...quantities].sort(([a], [b]) => a - b);
+        for (const [productId, quantity] of sortedQuantities) {
+          await entityManager.increment(
+            Product,
+            { id: productId },
+            'stock',
+            quantity,
+          );
+        }
+
+        // Soft delete keeps the sale and its contents as history
+        await entityManager.softDelete(Transaction, id);
+      },
+    );
   }
 }
