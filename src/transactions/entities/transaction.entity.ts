@@ -1,4 +1,10 @@
-import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  DeleteDateColumn,
+  Entity,
+  OneToMany,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 import { TransactionContent } from './transaction-content.entity.js';
 
 @Entity()
@@ -16,4 +22,7 @@ export class Transaction {
     cascade: true,
   })
   contents: TransactionContent[];
+
+  @DeleteDateColumn({ select: false })
+  deletedAt?: Date;
 }
