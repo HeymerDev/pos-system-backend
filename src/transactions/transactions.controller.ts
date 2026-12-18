@@ -35,6 +35,7 @@ export class TransactionsController {
   }
 
   @Patch(':id')
+  @ResponseMessage('Transaction updated successfully')
   update(
     @Param('id', IdValidationPipe) id: number,
     @Body() updateTransactionDto: UpdateTransactionDto,
