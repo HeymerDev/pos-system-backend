@@ -292,7 +292,7 @@ Los productos se ordenan por `id` descendente.
 | `POST`   | `/transactions`     | Implementado      |
 | `GET`    | `/transactions`     | Implementado      |
 | `GET`    | `/transactions/:id` | Implementado      |
-| `PATCH`  | `/transactions/:id` | Pendiente (stub)  |
+| `PATCH`  | `/transactions/:id` | Implementado      |
 | `DELETE` | `/transactions/:id` | Pendiente (stub)  |
 
 **Registrar una venta**
@@ -350,6 +350,23 @@ Devuelve la venta con sus productos. Los productos que se eliminaron después de
   }
 }
 ```
+
+**Corregir una venta** — `PATCH /transactions/:id`
+
+Recibe la lista completa de productos que debe quedar en la venta (mismo formato que `contents` al registrarla) y reemplaza la anterior:
+
+```json
+{
+  "contents": [
+    { "productId": 3, "quantity": 1, "price": 18.5 }
+  ]
+}
+```
+
+- El stock se ajusta solo por la diferencia: si un producto pasa de 2 a 5 unidades se descuentan 3; si se quita de la venta, se devuelven sus unidades (aunque el producto se haya eliminado después).
+- Si algún producto no tiene stock suficiente, no existe o fue eliminado, responde `400`/`404` y la venta queda como estaba.
+- El total se recalcula. Sin `contents` en el body, la venta no cambia.
+- Responde la venta actualizada con el mensaje `"Transaction updated successfully"`.
 
 ### Errores
 
