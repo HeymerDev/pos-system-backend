@@ -140,6 +140,7 @@ erDiagram
         int id PK
         decimal(10_2) total
         timestamp transactionDate "default: now"
+        timestamp deletedAt "venta anulada"
     }
     TRANSACTION_CONTENT {
         int id PK
@@ -293,7 +294,7 @@ Los productos se ordenan por `id` descendente.
 | `GET`    | `/transactions`     | Implementado      |
 | `GET`    | `/transactions/:id` | Implementado      |
 | `PATCH`  | `/transactions/:id` | Implementado      |
-| `DELETE` | `/transactions/:id` | Pendiente (stub)  |
+| `DELETE` | `/transactions/:id` | Implementado      |
 
 **Registrar una venta**
 
@@ -368,6 +369,12 @@ Recibe la lista completa de productos que debe quedar en la venta (mismo formato
 - El total se recalcula. Sin `contents` en el body, la venta no cambia.
 - Responde la venta actualizada con el mensaje `"Transaction updated successfully"`.
 
+**Anular una venta** — `DELETE /transactions/:id`
+
+- Devuelve al stock todas las unidades de la venta, incluso de productos eliminados después.
+- Es un borrado lógico: la venta y sus líneas se conservan como historial, pero dejan de aparecer en `GET /transactions`, `GET /transactions/:id` y ya no se pueden corregir ni anular otra vez (`404`).
+- Responde `"Transaction deleted successfully"`.
+
 ### Errores
 
 Los errores siguen el formato estándar de NestJS:
@@ -407,7 +414,7 @@ pnpm run test:cov
 ## Roadmap
 
 - [x] Listar y consultar transacciones (`GET /transactions`, `GET /transactions/:id`)
-- [ ] Anular una venta y devolver el stock
+- [x] Anular una venta y devolver el stock
 - [ ] Calcular precio y total de la venta en el servidor
 - [ ] Mocks de repositorios en los tests unitarios
 - [ ] Migraciones de TypeORM en lugar de `synchronize`
