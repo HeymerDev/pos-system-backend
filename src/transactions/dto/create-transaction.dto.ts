@@ -6,6 +6,7 @@ import {
   IsNotEmpty,
   IsNumber,
   IsOptional,
+  IsString,
   Length,
   ValidateNested,
 } from 'class-validator';
@@ -15,6 +16,10 @@ export class CreateTransactionDto {
   @IsNotEmpty({ message: 'Total is not empty' })
   @IsNumber({}, { message: 'Invalid total' })
   total: number;
+
+  @IsOptional()
+  @IsString({ message: 'Invalid coupon' })
+  coupon?: string;
 
   @IsArray()
   @ArrayNotEmpty({ message: 'Contents is not empty' })
