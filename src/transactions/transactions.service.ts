@@ -5,11 +5,13 @@ import {
 } from '@nestjs/common';
 import { CreateTransactionDto } from './dto/create-transaction.dto.js';
 import { UpdateTransactionDto } from './dto/update-transaction.dto.js';
+import { TransactionContentsDto } from './dto/transaction-content.dto.js';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Transaction } from './entities/transaction.entity.js';
 import { Between, FindManyOptions, IsNull, Repository } from 'typeorm';
 import { TransactionContent } from './entities/transaction-content.entity.js';
 import { Product } from '../products/entities/product.entity.js';
+import { CouponsService } from '../coupons/coupons.service.js';
 import { endOfDay, isValid, parseISO, startOfDay } from 'date-fns';
 
 @Injectable()
@@ -19,16 +21,19 @@ export class TransactionsService {
     private readonly transactionRepository: Repository<Transaction>,
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
+    private readonly couponsService: CouponsService,
   ) {}
 
   async create(createTransactionDto: CreateTransactionDto) {
+    const coupon = createTransactionDto.coupon
+      ? await this.couponsService.findValid(createTransactionDto.coupon)
+      : null;
+
     await this.productRepository.manager.transaction(async (entityManager) => {
       const transaction = new Transaction();
-      const total = createTransactionDto.contents.reduce(
-        (sum, item) => sum + item.price * item.quantity,
-        0,
-      );
-      transaction.total = total;
+      transaction.coupon = coupon?.name ?? null;
+      transaction.discountPercentage = coupon?.percentage ?? 0;
+      this.applyTotals(transaction, createTransactionDto.contents);
       transaction.contents = [];
 
       // Lock products in a consistent order so concurrent sales can't deadlock
@@ -196,10 +201,7 @@ export class TransactionsService {
         });
         await entityManager.save(newContents);
 
-        transaction.total = contents.reduce(
-          (sum, item) => sum + item.price * item.quantity,
-          0,
-        );
+        this.applyTotals(transaction, contents);
         await entityManager.save(transaction);
       },
     );
@@ -250,5 +252,19 @@ export class TransactionsService {
         await entityManager.softDelete(Transaction, id);
       },
     );
+  }
+
+  private applyTotals(
+    transaction: Transaction,
+    contents: TransactionContentsDto[],
+  ) {
+    const subtotal = contents.reduce(
+      (sum, item) => sum + item.price * item.quantity,
+      0,
+    );
+    // subtotal * percentage is the discount in cents
+    transaction.discount =
+      Math.round(subtotal * transaction.discountPercentage) / 100;
+    transaction.total = subtotal - transaction.discount;
   }
 }
