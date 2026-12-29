@@ -2,7 +2,7 @@
 
 API REST para un sistema de punto de venta (POS) construida con **NestJS**, **TypeORM** y **PostgreSQL**. Permite gestionar categorías, productos con control de inventario y registrar ventas (transacciones) que descuentan stock de forma atómica.
 
-> Estado: en desarrollo. Categorías y productos tienen CRUD completo; de transacciones solo está implementada la creación (ver [Roadmap](#roadmap)).
+> Estado: en desarrollo. Categorías, productos, transacciones y cupones de descuento están implementados (ver pendientes en [Roadmap](#roadmap)).
 
 ## Tabla de contenidos
 
@@ -18,6 +18,7 @@ API REST para un sistema de punto de venta (POS) construida con **NestJS**, **Ty
   - [Categorías](#categorías)
   - [Productos](#productos)
   - [Transacciones](#transacciones)
+  - [Cupones](#cupones)
   - [Errores](#errores)
 - [Tests](#tests)
 - [Roadmap](#roadmap)
@@ -107,7 +108,8 @@ src/
 │       └── id-validation-pipe/  # Valida que los :id sean enteros
 ├── categories/                  # CRUD de categorías
 ├── products/                    # CRUD de productos + filtro y paginación
-└── transactions/                # Ventas y detalle de cada venta
+├── transactions/                # Ventas y detalle de cada venta
+└── coupons/                     # Cupones de descuento
 test/
 └── app.e2e-spec.ts
 ```
@@ -138,7 +140,10 @@ erDiagram
     }
     TRANSACTION {
         int id PK
-        decimal(10_2) total
+        decimal(10_2) total "con el descuento aplicado"
+        varchar(30) coupon "código usado, opcional"
+        int discountPercentage "default: 0"
+        decimal(10_2) discount "default: 0"
         timestamp transactionDate "default: now"
         timestamp deletedAt "venta anulada"
     }
@@ -148,6 +153,13 @@ erDiagram
         decimal(10_2) price
         int productId FK
         int transactionId FK
+    }
+    COUPON {
+        int id PK
+        varchar(30) name
+        int percentage
+        date expirationDate
+        timestamp deletedAt "borrado lógico"
     }
 ```
 
@@ -301,6 +313,7 @@ Los productos se ordenan por `id` descendente.
 ```json
 {
   "total": 55.5,
+  "coupon": "VERANO10",
   "contents": [
     { "productId": 3, "quantity": 2, "price": 18.5 },
     { "productId": 7, "quantity": 1, "price": 18.5 }
@@ -311,6 +324,7 @@ Los productos se ordenan por `id` descendente.
 | Campo                  | Tipo   | Reglas                         |
 | ---------------------- | ------ | ------------------------------ |
 | `total`                | number | Requerido                      |
+| `coupon`               | string | Opcional, código de un cupón vigente (ver [Cupones](#cupones)) |
 | `contents`             | array  | Requerido, al menos un ítem    |
 | `contents[].productId` | number | Requerido, entero              |
 | `contents[].quantity`  | number | Requerido, entero              |
@@ -338,7 +352,10 @@ Devuelve la venta con sus productos. Los productos que se eliminaron después de
   "status": "success",
   "data": {
     "id": 12,
-    "total": "27.50",
+    "total": "18.00",
+    "coupon": "VERANO10",
+    "discountPercentage": 10,
+    "discount": "2.00",
     "transactionDate": "2026-10-14T08:07:53.296Z",
     "contents": [
       {
@@ -366,7 +383,7 @@ Recibe la lista completa de productos que debe quedar en la venta (mismo formato
 
 - El stock se ajusta solo por la diferencia: si un producto pasa de 2 a 5 unidades se descuentan 3; si se quita de la venta, se devuelven sus unidades (aunque el producto se haya eliminado después).
 - Si algún producto no tiene stock suficiente, no existe o fue eliminado, responde `400`/`404` y la venta queda como estaba.
-- El total se recalcula. Sin `contents` en el body, la venta no cambia.
+- El total se recalcula con el mismo porcentaje de descuento de la venta original; el cupón no se puede cambiar. Sin `contents` en el body, la venta no cambia.
 - Responde la venta actualizada con el mensaje `"Transaction updated successfully"`.
 
 **Anular una venta** — `DELETE /transactions/:id`
@@ -374,6 +391,31 @@ Recibe la lista completa de productos que debe quedar en la venta (mismo formato
 - Devuelve al stock todas las unidades de la venta, incluso de productos eliminados después.
 - Es un borrado lógico: la venta y sus líneas se conservan como historial, pero dejan de aparecer en `GET /transactions`, `GET /transactions/:id` y ya no se pueden corregir ni anular otra vez (`404`).
 - Responde `"Transaction deleted successfully"`.
+
+### Cupones
+
+| Método   | Ruta                      | Descripción                                   |
+| -------- | ------------------------- | --------------------------------------------- |
+| `POST`   | `/coupons`                | Crear cupón                                   |
+| `GET`    | `/coupons`                | Listar cupones                                |
+| `GET`    | `/coupons/:id`            | Obtener un cupón                              |
+| `GET`    | `/coupons/validate/:name` | Comprobar si un código se puede usar hoy      |
+| `PATCH`  | `/coupons/:id`            | Actualizar cupón (campos parciales)           |
+| `DELETE` | `/coupons/:id`            | Eliminar cupón (borrado lógico)               |
+
+```json
+{ "name": "VERANO10", "percentage": 10, "expirationDate": "2026-12-31" }
+```
+
+| Campo            | Tipo   | Reglas                                                                 |
+| ---------------- | ------ | ---------------------------------------------------------------------- |
+| `name`           | string | Letras, números, `-` y `_`, máx. 30. Se guarda en mayúsculas y es único entre los cupones activos |
+| `percentage`     | number | Entero de 1 a 100                                                      |
+| `expirationDate` | string | `YYYY-MM-DD`. Es el último día en que se puede usar                     |
+
+- El código no distingue mayúsculas. Si no existe responde `404` y si venció `400`; en ambos casos la venta no se registra.
+- La venta guarda una copia del código, el porcentaje y el monto descontado (`discount`): editar o eliminar un cupón no cambia ventas anteriores.
+- El vencimiento se compara con la fecha del servidor.
 
 ### Errores
 
@@ -389,9 +431,9 @@ Los errores siguen el formato estándar de NestJS:
 
 | Código | Cuándo ocurre                                                              |
 | ------ | -------------------------------------------------------------------------- |
-| `400`  | Body o query inválidos, `:id` no numérico, stock insuficiente, número fuera del rango de la columna |
-| `404`  | Categoría, producto o producto de una venta no encontrado (o eliminado)    |
-| `409`  | Eliminar una categoría con productos activos, o crear/renombrar una categoría con un nombre que ya existe |
+| `400`  | Body o query inválidos, `:id` no numérico, stock insuficiente, cupón vencido, número fuera del rango de la columna |
+| `404`  | Categoría, producto, venta o cupón no encontrado (o eliminado)             |
+| `409`  | Eliminar una categoría con productos activos, o crear/renombrar una categoría o un cupón con un nombre que ya existe |
 | `500`  | Error no controlado                                                        |
 
 Los errores de PostgreSQL más comunes los traduce un filtro global (`DatabaseExceptionFilter`) a este mismo formato: valor duplicado → `409`, registro en uso → `409`, referencia inexistente o número fuera de rango → `400`. Cualquier otro error de base de datos sigue respondiendo `500`.
@@ -415,6 +457,7 @@ pnpm run test:cov
 
 - [x] Listar y consultar transacciones (`GET /transactions`, `GET /transactions/:id`)
 - [x] Anular una venta y devolver el stock
+- [x] Cupones de descuento
 - [ ] Calcular precio y total de la venta en el servidor
 - [ ] Mocks de repositorios en los tests unitarios
 - [ ] Migraciones de TypeORM en lugar de `synchronize`
