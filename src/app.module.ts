@@ -8,6 +8,7 @@ import { CategoriesModule } from './categories/categories.module.js';
 import { DatabaseExceptionFilter } from './common/filters/database-exception/database-exception.filter.js';
 import { ResponseInterceptor } from './common/interceptors/response/response.interceptor.js';
 import { typeOrmConfig } from './config/typeorm.config.js';
+import { CouponsModule } from './coupons/coupons.module.js';
 import { ProductsModule } from './products/products.module.js';
 import { TransactionsModule } from './transactions/transactions.module.js';
 
@@ -23,6 +24,7 @@ import { TransactionsModule } from './transactions/transactions.module.js';
     CategoriesModule,
     ProductsModule,
     TransactionsModule,
+    CouponsModule,
   ],
   controllers: [AppController],
   providers: [
